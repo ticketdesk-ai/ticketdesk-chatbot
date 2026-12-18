@@ -1,20 +1,31 @@
 export interface Suggestion {
-  label: string,
-  message?: string
+  label: string;
+  message?: string | null;
 }
+
+export type WidgetPosition =
+  | 'bottom-right'
+  | 'bottom-left'
+  | 'top-right'
+  | 'top-left';
+
+export type ProfileField = 'name' | 'email' | 'phone';
+
+// Sent by the API in `session:connected` (chatbot.config + name).
 export interface ChatBotConfig {
   name: string;
   color?: string;
   shape?: 'square' | 'round';
   icon?: string;
   welcome_message?: string;
-  fields?: string[];
+  fields?: ProfileField[];
+  position?: WidgetPosition;
   suggestions?: Suggestion[];
 }
 
 export interface Message {
   id?: string;
-  from: 'operator' | 'user' | 'agent';
+  from?: 'operator' | 'user' | 'agent';
   content: string;
   type: 'text' | 'image' | 'file' | 'form' | 'audio';
   timestamp: number;
@@ -25,12 +36,12 @@ export interface Message {
     type?: string;
   };
   meta?: Record<string, unknown>;
-  fields?: string[];
+  fields?: ProfileField[];
 }
 
 export interface ChatSession {
   session_id: string;
-  state: 'open' | 'resolved' | 'pending';
+  state: 'open' | 'unresolved' | 'resolved' | 'pending';
   created_at: number;
   updated_at: number;
   last_message?: string;
@@ -41,11 +52,7 @@ export interface ChatSession {
   phone?: string;
 }
 
-export interface CustomerProfile {
-  name?: string;
-  email?: string;
-  phone?: string;
-}
+export type CustomerProfile = Partial<Record<ProfileField, string>>;
 
 export interface ChatOperator {
   user_id: string;

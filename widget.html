@@ -3,27 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="X-UA-Compatible" content="ie=edge" />
     <title>Ticketdesk Chatbot Demo</title>
-    <!-- Tailwind CSS v4 CDN: Preview page only, CSS not required on your website -->
+    <!-- Tailwind CDN styles this demo page only; your site doesn't need it -->
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   </head>
   <body class="bg-gray-100 p-8">
+    <!--
+      Tests the built widget. Run `npm run build`, serve this folder with
+      any static server (for example `npx serve .`) and open
+      /widget.html?id=d-xxxxxx_s-xxxxxxxx. Builds connect to the
+      production API, so the page's domain must be allowed in the chatbot
+      settings.
+    -->
     <div class="max-w-3xl mx-auto space-y-6">
       <h1 class="text-3xl font-bold text-center text-gray-800">
         Ticketdesk Chatbot Test Page
       </h1>
       <p class="text-center text-gray-600">
-        The chatbot will appear at the bottom-right corner of this page.
+        The chatbot will appear in the corner set in your chatbot settings.
       </p>
 
       <div class="space-y-4">
-        <h2 class="text-xl font-semibold text-gray-700">Setup Instructions:</h2>
+        <h2 class="text-xl font-semibold text-gray-700">Setup instructions</h2>
         <ol
           class="list-decimal list-inside bg-white border border-gray-200 rounded-xl p-6 space-y-2 shadow-sm"
         >
           <li>
-            Login to your
+            Log in to your
             <a
               class="font-medium"
               href="https://app.ticketdesk.ai/settings/chatbots"
@@ -32,31 +38,30 @@
             >
             account.
           </li>
-          <li>Create a chatbot from the dashboard.</li>
+          <li>Open Settings &gt; Chatbots and create a chatbot.</li>
           <li>
-            Copy the <span class="font-medium">Chatbot ID</span> (looks like
-            <code class="bg-gray-200 px-1 py-0.5 rounded"
-              >cb_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</code
-            >).
+            Copy the <span class="font-medium">Ticketdesk ID</span> (looks like
+            <code class="bg-gray-200 px-1 py-0.5 rounded">d-xxxxxx_s-xxxxxxxx</code>).
           </li>
-          <li>Paste it into the script below, replacing the sample ID:</li>
+          <li>Paste the embed code into your page:</li>
         </ol>
 
         <pre
           class="bg-gray-900 text-green-300 p-4 rounded-lg overflow-x-auto text-sm"
         >
 &lt;script&gt;
-  window.TICKETDESK_CHATBOT_ID = 'cb_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
+  window.TICKETDESK_ID = 'd-xxxxxx_s-xxxxxxxx';
 &lt;/script&gt;
-&lt;script src="./dist/ticketdesk-chatbot.umd.cjs"&gt;&lt;/script&gt;
+&lt;script src="https://ticketdesk.ai/ticketdesk-chatbot.min.js" defer&gt;&lt;/script&gt;
         </pre>
       </div>
     </div>
 
-    <!-- Replace with your chatbot ID -->
     <script>
-      window.TICKETDESK_CHATBOT_ID = 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx';
+      window.TICKETDESK_ID =
+        new URLSearchParams(location.search).get('id') ||
+        'd-xxxxxx_s-xxxxxxxx';
     </script>
-    <script src="./dist/ticketdesk-chatbot.umd.cjs"></script>
+    <script src="./dist/ticketdesk-chatbot.min.js" defer></script>
   </body>
 </html>

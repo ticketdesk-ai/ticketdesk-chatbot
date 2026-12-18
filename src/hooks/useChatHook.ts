@@ -1,150 +1,236 @@
-import { useState, useCallback, useEffect } from 'react';
-import type { Message, ChatSession, ChatState } from '../types/widget';
-import type { ChatBotConfig } from '../types/widget';
-import { generateId, getLocalStorage, setLocalStorage } from '../utils/helper';
-import { useSocketStore } from './useSocketStore';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import type {
+  Message,
+  ChatSession,
+  ChatState,
+  ChatBotConfig,
+  CustomerProfile,
+} from '../types/widget';
+import {
+  formatFieldList,
+  generateId,
+  getLocalStorage,
+  setLocalStorage,
+} from '../utils/helper';
+import { NOTIFICATION_SOUND_URL, storageKeys } from '../lib/config';
+import { getSocket } from '../lib/socket';
 
-export function useChatHook({ ticketdeskId }: { ticketdeskId: string }) {
-  const [roomId, chatbotId] = ticketdeskId.split('_');
-  const getSocket = useSocketStore((s) => s.getSocket);
+const DEFAULT_CONFIG: ChatBotConfig = {
+  name: 'Chat with us',
+  color: '#3b82f6',
+  shape: 'round',
+  position: 'bottom-right',
+  welcome_message: 'Hi there!',
+  fields: ['email'],
+  suggestions: [],
+};
+
+// The typing indicator hides itself if no message follows within this time.
+const TYPING_TIMEOUT_MS = 10_000;
+// Delay before asking for contact details after the visitor's message.
+const PROFILE_PROMPT_DELAY_MS = 1_000;
+
+interface UseChatHookOptions {
+  roomId: string;
+  chatbotId: string;
+  isOpen: boolean;
+}
+
+export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
   const socket = getSocket(roomId, chatbotId);
-  const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
+  const keys = storageKeys(chatbotId);
 
-  const [config, setConfig] = useState<ChatBotConfig>({
-    name: 'Chat with us',
-    color: '#3b82f6',
-    shape: 'round',
-    welcome_message: 'Hi there!',
-    fields: ['email'],
-    suggestions: []
-  });
-
+  const [config, setConfig] = useState<ChatBotConfig>(DEFAULT_CONFIG);
   const [isLoading, setIsLoading] = useState(true);
+  const [isConnected, setIsConnected] = useState(
+    socket.readyState === WebSocket.OPEN
+  );
   const [messages, setMessages] = useState<Message[]>([]);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [clientId, setClientId] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(() =>
+    getLocalStorage(keys.sessionId)
+  );
+  const [clientId, setClientId] = useState<string | null>(() =>
+    getLocalStorage(keys.clientId)
+  );
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [selectedSession, setSelectedSession] = useState<ChatSession | null>(
     null
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [chatState, setChatState] = useState<ChatState>({
     lastActive: undefined,
     isTyping: false,
     operators: [],
   });
-  const [typingTimeoutRef, setTypingTimeoutRef] =
-    useState<ReturnType<typeof setTimeout> | null>(null);
 
-  const playOff = useCallback(() => {
-    if (audio) {
-      audio.currentTime = 0; // reset
-      audio.play().catch(() => { });
-    }
-  }, [audio]);
+  // Mirrors of state for the socket listener and callbacks, so the listener
+  // is attached once per socket and never sees stale values.
+  const configRef = useRef(config);
+  const sessionIdRef = useRef(sessionId);
+  const clientIdRef = useRef(clientId);
+  const selectedSessionRef = useRef(selectedSession);
+  const isOpenRef = useRef(isOpen);
+  configRef.current = config;
+  sessionIdRef.current = sessionId;
+  clientIdRef.current = clientId;
+  selectedSessionRef.current = selectedSession;
+  isOpenRef.current = isOpen;
 
-  const handleIncomingMessage = useCallback(
-    (event: any) => {
-      const { type, data, error } = event;
+  // The session this socket connection has joined, or 'pending' while a
+  // join is in flight. The server only routes replies to a connection after
+  // it joins, so this is used to re-join after a reconnect.
+  const joinedSessionRef = useRef<string | 'pending' | null>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const send = useCallback(
+    (payload: Record<string, unknown>) => {
+      socket.send(JSON.stringify({ chatbot_id: chatbotId, ...payload }));
+    },
+    [socket, chatbotId]
+  );
+
+  useEffect(() => {
+    if (isOpen) setUnreadCount(0);
+  }, [isOpen]);
+
+  useEffect(() => {
+    const clearTyping = () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+      setChatState((prev) =>
+        prev.isTyping ? { ...prev, isTyping: false } : prev
+      );
+    };
+
+    const playNotification = () => {
+      if (!audioRef.current) {
+        audioRef.current = new Audio(NOTIFICATION_SOUND_URL);
+        audioRef.current.volume = 0.25;
+      }
+      audioRef.current.currentTime = 0;
+      audioRef.current.play().catch(() => {});
+    };
+
+    const withWelcome = (list: Message[]): Message[] => {
+      const { suggestions, welcome_message } = configRef.current;
+      // Suggestion buttons replace the welcome message.
+      if (suggestions?.length || !welcome_message) return list;
+      return [
+        {
+          id: 'welcome',
+          from: 'agent',
+          content: welcome_message,
+          type: 'text',
+          timestamp: list[0]?.timestamp ?? Date.now(),
+        },
+        ...list,
+      ];
+    };
+
+    const handleEvent = (event: any) => {
+      const { type, data, error } = event ?? {};
       if (error) {
+        // Errors before config arrives (domain not allowed, blocked) keep the
+        // widget hidden; log why so site owners can debug the embed.
+        console.warn(`[Ticketdesk AI] ${error}`);
+        if (joinedSessionRef.current === 'pending') {
+          joinedSessionRef.current = null;
+        }
         setErrorMessage(error);
         return;
       }
 
       switch (type) {
         case 'session:connected':
-          setConfig((prev) => ({ ...prev, ...data.config }));
+          configRef.current = { ...configRef.current, ...data?.config };
+          setConfig(configRef.current);
           setIsLoading(false);
+          // Reconnected after a network drop: join the session again so
+          // replies keep arriving.
+          if (joinedSessionRef.current && joinedSessionRef.current !== 'pending') {
+            send({
+              type: 'session:join',
+              session_id: joinedSessionRef.current,
+              client_id: clientIdRef.current,
+            });
+          }
           break;
+
         case 'session:joined': {
           if (data.session_id) {
+            joinedSessionRef.current = data.session_id;
             setSessionId(data.session_id);
-            setLocalStorage(`ti_${chatbotId}_session_id`, data.session_id);
+            setLocalStorage(keys.sessionId, data.session_id);
           }
           if (data.client_id) {
             setClientId(data.client_id);
-            setLocalStorage(`ti_${chatbotId}_client_id`, data.client_id);
+            setLocalStorage(keys.clientId, data.client_id);
           }
-
-          const sessionMessages: Message[] = [...(data.messages || [])];
-
-          // Add welcome message only if there are no suggestions
-          if (!config.suggestions?.length) {
-            sessionMessages.unshift({
-              id: generateId(),
-              from: "agent",
-              content: config.welcome_message!,
-              type: "text",
-              timestamp: Date.now(),
-            });
-          }
-
-          setMessages(sessionMessages);
-
-          setSelectedSession(data.session);
-          if (data.last_active) {
-            setChatState((prev) => ({
-              ...prev,
-              lastActive: data.last_active,
-            }));
-          }
-          if (data.operators) {
-            setChatState((prev) => ({
-              ...prev,
-              operators: data.operators,
-            }));
-          }
-
-          // Load audio
-          const a = new Audio('https://ticketdesk.ai/sounds/pop-up-off.mp3');
-          a.volume = 0.25;
-          setAudio(a);
-
+          setMessages(withWelcome(data.messages || []));
+          setSelectedSession(data.session ?? null);
+          setErrorMessage(null);
+          setChatState((prev) => ({
+            ...prev,
+            ...(data.last_active && { lastActive: data.last_active }),
+            ...(data.operators && { operators: data.operators }),
+          }));
           break;
         }
+
+        case 'session:updated':
+          if (data?.session_id && data.session_id === sessionIdRef.current) {
+            setSelectedSession((prev) =>
+              prev ? { ...prev, ...data.session } : prev
+            );
+          }
+          break;
+
         case 'session:list':
-          setSessions(data.sessions);
+          setSessions(data.sessions || []);
           break;
-        case 'message:typing': {
-          // Show typing indicator
+
+        case 'message:typing':
           setChatState((prev) => ({ ...prev, isTyping: true }));
-
-          // Clear existing timeout
-          if (typingTimeoutRef) {
-            clearTimeout(typingTimeoutRef);
-          }
-
-          // Set new timeout for 10 seconds
-          const newTimeout = setTimeout(() => {
-            setChatState((prev) => ({ ...prev, isTyping: false }));
-            setTypingTimeoutRef(null);
-          }, 10000);
-
-          setTypingTimeoutRef(newTimeout);
+          if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+          typingTimeoutRef.current = setTimeout(clearTyping, TYPING_TIMEOUT_MS);
           break;
-        }
+
+        // Spelled this way by the API.
         case 'message:recieved': {
-          setMessages((prev) => [...prev, data.message]);
-          // Hide typing indicator when message is received
-          setChatState((prev) => ({ ...prev, isTyping: false }));
-          if (typingTimeoutRef) {
-            clearTimeout(typingTimeoutRef);
-            setTypingTimeoutRef(null);
+          const message: Message | undefined = data?.message;
+          if (!message) break;
+          if (
+            data.session_id &&
+            sessionIdRef.current &&
+            data.session_id !== sessionIdRef.current
+          ) {
+            break;
           }
-          if (document.hidden || !document.hasFocus()) {
-            playOff();
+          setMessages((prev) =>
+            message.id && prev.some((m) => m.id === message.id)
+              ? prev
+              : [...prev, message]
+          );
+          clearTyping();
+          if (message.from !== 'user') {
+            if (!isOpenRef.current) setUnreadCount((n) => n + 1);
+            if (!isOpenRef.current || document.hidden || !document.hasFocus()) {
+              playNotification();
+            }
           }
-
           break;
         }
+
         case 'operator:list':
-          if (data.operators) {
-            setChatState((prev) => ({
-              ...prev,
-              operators: data.operators,
-            }));
+          if (data?.operators) {
+            setChatState((prev) => ({ ...prev, operators: data.operators }));
           }
           break;
+
         case 'message:read':
           setMessages((prev) =>
             prev.map((msg) =>
@@ -152,156 +238,150 @@ export function useChatHook({ ticketdeskId }: { ticketdeskId: string }) {
             )
           );
           break;
+
         default:
-          console.log('Unhandled message type:', type, data);
+          // Ignore events this version doesn't use.
+          break;
       }
-    },
-    [config.suggestions?.length, config.welcome_message, chatbotId, typingTimeoutRef, playOff]
-  );
+    };
 
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) =>
-      handleIncomingMessage(JSON.parse(e.data));
+    const onMessage = (e: MessageEvent) => {
+      try {
+        handleEvent(JSON.parse(e.data));
+      } catch (err) {
+        console.warn('[Ticketdesk AI] Invalid message from server', err);
+      }
+    };
+    const onOpen = () => setIsConnected(true);
+    const onClose = () => setIsConnected(false);
+
     socket.addEventListener('message', onMessage);
-    return () => socket.removeEventListener('message', onMessage);
-  }, [socket, handleIncomingMessage]);
-
-  useEffect(() => {
-    const sId = getLocalStorage(`ti_${chatbotId}_session_id`);
-    const cId = getLocalStorage(`ti_${chatbotId}_client_id`);
-    if (sId) setSessionId(sId);
-    if (cId) setClientId(cId);
-  }, [chatbotId]);
-
-  const getPreetyContent = (fields: string[]) => {
-    const pretty = (str: string) => str.charAt(0).toUpperCase() + str.slice(1);
-
-    const last = fields.at(-1)!;
-    const fieldsList =
-      fields.length === 1
-        ? pretty(fields[0])
-        : `${fields.slice(0, -1).map(pretty).join(', ')} and ${pretty(last)}`;
-
-    return `Please provide your ${fieldsList}.`;
-  };
+    socket.addEventListener('open', onOpen);
+    socket.addEventListener('close', onClose);
+    return () => {
+      socket.removeEventListener('message', onMessage);
+      socket.removeEventListener('open', onOpen);
+      socket.removeEventListener('close', onClose);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    };
+  }, [socket, send, keys.sessionId, keys.clientId]);
 
   const sendMessage = useCallback(
     (msg: Message) => {
-      if (!sessionId || !clientId) return;
-      msg.id = generateId();
+      const message: Message = { ...msg, id: msg.id ?? generateId() };
+      const upsert = (m: Message) =>
+        setMessages((prev) =>
+          prev.some((x) => x.id === m.id)
+            ? prev.map((x) => (x.id === m.id ? m : x))
+            : [...prev, m]
+        );
 
-      setMessages((prev) => [...prev, msg]);
-      socket.send(
-        JSON.stringify({
-          type: 'message:new',
-          session_id: sessionId,
-          client_id: clientId,
-          chatbot_id: chatbotId,
-          message: msg,
-        })
+      const currentSession = sessionIdRef.current;
+      if (!currentSession || joinedSessionRef.current !== currentSession) {
+        upsert({ ...message, status: 'failed' });
+        setErrorMessage('Still connecting to chat. Please try again in a moment.');
+        return;
+      }
+      // Don't let the socket queue it: it would be flushed before the
+      // automatic re-join, and the server would not link it to this visitor.
+      if (socket.readyState !== WebSocket.OPEN) {
+        upsert({ ...message, status: 'failed' });
+        setErrorMessage('Connection lost. Reconnecting...');
+        return;
+      }
+
+      upsert({ ...message, status: 'sent' });
+      send({
+        type: 'message:new',
+        session_id: currentSession,
+        client_id: clientIdRef.current,
+        message: { ...message, status: 'sent' },
+      });
+
+      // Ask for any contact details the chatbot wants and we don't have yet.
+      const missing = (configRef.current.fields || []).filter(
+        (field) => !selectedSessionRef.current?.[field]
       );
-
-      if (config.fields?.length) {
+      if (missing.length) {
         setTimeout(() => {
           setMessages((prev) => {
-            const alreadyExists = prev.some((m) => m.type === 'form');
-            if (alreadyExists) return prev;
-
-            const emailPromptMessage: Message = {
-              id: generateId(),
-              from: 'agent',
-              content: getPreetyContent(config.fields!),
-              type: 'form',
-              fields: config.fields,
-              timestamp: Date.now(),
-            };
-            return [...prev, emailPromptMessage];
+            if (prev.some((m) => m.type === 'form')) return prev;
+            return [
+              ...prev,
+              {
+                id: generateId(),
+                from: 'agent',
+                content: `Please provide your ${formatFieldList(missing)}.`,
+                type: 'form',
+                fields: missing,
+                timestamp: Date.now(),
+              },
+            ];
           });
-        }, 1000);
+        }, PROFILE_PROMPT_DELAY_MS);
       }
     },
-    [socket, sessionId, clientId, chatbotId, config.fields]
+    [send, socket]
   );
-
-  const startNewChat = useCallback(() => {
-    if (!socket) return;
-
-    const payload = {
-      type: 'session:new',
-      client_id: clientId,
-      chatbot_id: chatbotId,
-    };
-
-    socket.send(JSON.stringify(payload));
-
-    if (config.welcome_message) {
-      const welcomeMessage: Message = {
-        id: generateId(),
-        from: 'agent',
-        content: config.welcome_message,
-        type: 'text',
-        timestamp: Date.now(),
-      };
-      setMessages([welcomeMessage]);
-    } else {
-      setMessages([]);
-    }
-  }, [socket, clientId, chatbotId, config]);
 
   const loadSession = useCallback(
     (newSessionId: string | null) => {
-      if (!socket) return;
+      // Already joined (or joining): nothing to do. Messages that arrived
+      // while the window was closed are already in state.
+      if (newSessionId && joinedSessionRef.current === newSessionId) return;
+      if (!newSessionId && joinedSessionRef.current === 'pending') return;
 
-      const payload = {
+      joinedSessionRef.current = 'pending';
+      send({
         type: newSessionId ? 'session:join' : 'session:new',
         session_id: newSessionId,
-        client_id: clientId,
-        chatbot_id: chatbotId,
-      };
-      socket.send(JSON.stringify(payload));
+        client_id: clientIdRef.current,
+      });
       if (newSessionId) setSessionId(newSessionId);
     },
-    [socket, clientId, chatbotId]
+    [send]
   );
 
+  // The server answers with `session:joined`, which sets the welcome message.
+  const startNewChat = useCallback(() => {
+    joinedSessionRef.current = 'pending';
+    setMessages([]);
+    send({ type: 'session:new', client_id: clientIdRef.current });
+  }, [send]);
+
   const endCurrentChat = useCallback(() => {
-    if (!socket || !sessionId) return;
-    const payload = {
+    if (!sessionIdRef.current) return;
+    send({
       type: 'session:state',
-      session_id: sessionId,
-      client_id: clientId,
-      chatbot_id: chatbotId,
+      session_id: sessionIdRef.current,
+      client_id: clientIdRef.current,
       state: 'resolved',
-    };
-    socket.send(JSON.stringify(payload));
-  }, [socket, sessionId, clientId, chatbotId]);
+    });
+    setSelectedSession((prev) => (prev ? { ...prev, state: 'resolved' } : prev));
+  }, [send]);
 
   const getRecentChats = useCallback(() => {
-    if (socket && clientId) {
-      const getSessionsPayload = {
-        type: 'session:list',
-        client_id: clientId,
-        chatbot_id: chatbotId,
-      };
-      socket.send(JSON.stringify(getSessionsPayload));
-    }
-  }, [socket, clientId, chatbotId]);
+    if (!clientIdRef.current) return;
+    send({ type: 'session:list', client_id: clientIdRef.current });
+  }, [send]);
 
   const updateProfile = useCallback(
-    (data: Record<string, string>) => {
-      if (socket && clientId) {
-        const updateProfilePayload = {
+    (data: CustomerProfile) => {
+      if (clientIdRef.current && sessionIdRef.current) {
+        send({
           type: 'session:update',
-          client_id: clientId,
-          session_id: sessionId,
-          chatbot_id: chatbotId,
-          data: data,
-        };
-        socket.send(JSON.stringify(updateProfilePayload));
+          client_id: clientIdRef.current,
+          session_id: sessionIdRef.current,
+          data,
+        });
       }
       setSelectedSession((prev) => (prev ? { ...prev, ...data } : prev));
+      // Keep the prompt in the conversation but remove its inputs.
+      setMessages((prev) =>
+        prev.map((m) => (m.type === 'form' ? { ...m, type: 'text' } : m))
+      );
     },
-    [socket, clientId, chatbotId, sessionId]
+    [send]
   );
 
   return {
@@ -314,7 +394,7 @@ export function useChatHook({ ticketdeskId }: { ticketdeskId: string }) {
     loadSession,
     sessions,
     selectedSession,
-    isConnected: socket.readyState === WebSocket.OPEN,
+    isConnected,
     errorMessage,
     setErrorMessage,
     chatState,
@@ -322,5 +402,6 @@ export function useChatHook({ ticketdeskId }: { ticketdeskId: string }) {
     config,
     sessionId,
     clientId,
+    unreadCount,
   };
 }

@@ -14,6 +14,13 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
+    /* In the monorepo, hoisted packages (react-shadow) would otherwise pick
+       up the root's React 19 types instead of this package's React 18. */
+    "paths": {
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    },
+
     /* Linting */
     "strict": true,
     "noUnusedLocals": true,
