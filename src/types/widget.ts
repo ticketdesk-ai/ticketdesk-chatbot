@@ -36,6 +36,8 @@ export interface Message {
     type?: string;
   };
   meta?: Record<string, unknown>;
+  /** Where the message was written: in a chat, or as an email reply */
+  channel?: 'chat' | 'email';
   fields?: ProfileField[];
 }
 

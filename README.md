@@ -44,6 +44,18 @@ chat.close();
 
 Only one widget runs at a time. Calling `initChatbot` again with the same ID returns the running widget, and with a different ID it replaces it. Loading the script twice on a page is safe: the second copy does nothing.
 
+### Show the chat inside a page
+
+Pass a `container` to render the chat open inside an element, without the floating button. Give the element a height:
+
+```js
+window.ticketdesk.initChatbot('d-xxxxxx_s-xxxxxxxx', {
+  container: document.getElementById('chat'),
+});
+```
+
+`sessionId` and `clientId` open a specific conversation. Ticketdesk AI's chat page uses them for the "continue the chat" link in chat emails.
+
 ## Use it from npm
 
 ```bash
@@ -78,6 +90,12 @@ npm run lint
 Issues and pull requests are welcome.
 
 ## Changelog
+
+### 0.3.0
+
+- `initChatbot(id, { container })` renders the chat inline in an element, open, with no launcher, close or maximize buttons.
+- `sessionId` and `clientId` options open a given conversation.
+- Messages that arrived by email show "by email".
 
 ### 0.2.0
 

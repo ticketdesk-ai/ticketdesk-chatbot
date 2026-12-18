@@ -1,6 +1,6 @@
 {
   "name": "ticketdesk-chatbot",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open source chat widget for Ticketdesk AI: live human customer support plus an AI chatbot. Instant automated answers, AI self-service and handoff to human agents, on any website.",
   "type": "module",
   "main": "dist/ticketdesk-chatbot.min.js",

@@ -164,6 +164,11 @@ export function MessageList({
                 {renderMessageContent(message)}
               </div>
 
+              {message.channel === 'email' && (
+                <span className={`px-2 text-[11px] text-gray-500 ${isUser ? 'text-right' : ''}`}>
+                  by email
+                </span>
+              )}
               <div className="px-2">
                 <MessageStatus
                   status={isUser ? message.status : undefined}
