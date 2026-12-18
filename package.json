@@ -1,20 +1,37 @@
 {
   "name": "ticketdesk-chatbot",
-  "version": "0.1.6",
-  "description": "Ticketdesk chat widget for live human customer support + AI chatbot using ChatGPT 5. Provide instant automated responses, AI-powered self-service, and assign to human chat support agents for better customer experience.",
-  "main": "dist/ticketdesk-chatbot.min.js",
+  "version": "0.2.0",
+  "description": "Open source chat widget for Ticketdesk AI: live human customer support plus an AI chatbot. Instant automated answers, AI self-service and handoff to human agents, on any website.",
   "type": "module",
-  "types": "dist/index.d.ts",
+  "main": "dist/ticketdesk-chatbot.min.js",
+  "module": "dist/ticketdesk-chatbot.js",
+  "types": "index.d.ts",
+  "unpkg": "dist/ticketdesk-chatbot.min.js",
+  "jsdelivr": "dist/ticketdesk-chatbot.min.js",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./dist/ticketdesk-chatbot.js",
+      "default": "./dist/ticketdesk-chatbot.min.js"
+    },
+    "./ticketdesk-chatbot.min.js": "./dist/ticketdesk-chatbot.min.js",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": true,
   "files": [
-    "dist"
+    "dist",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "build:widget": "tsc && vite build --config vite.widget.config.ts",
-    "lint": "eslint .",
+    "build": "npm run check-types && vite build --config vite.widget.config.ts",
+    "build:demo": "vite build",
+    "check-types": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json",
+    "lint": "node scripts/eslint.cjs .",
     "preview": "vite preview",
-    "test": "npx playwright test"
+    "prepublishOnly": "npm run build"
   },
   "repository": {
     "type": "git",
@@ -33,7 +50,9 @@
     "zendesk",
     "freshdesk",
     "chatgpt",
-    "ai-agent"
+    "ai-agent",
+    "embeddable", 
+    "embed-chatbot"
   ],
   "author": "https://github.com/vickyRathee",
   "license": "MIT",
@@ -41,20 +60,14 @@
     "url": "https://github.com/ticketdesk-ai/ticketdesk-chatbot/issues"
   },
   "homepage": "https://ticketdesk.ai/",
-  "dependencies": {
-    "zustand": "^5.0.8"
-  },
   "devDependencies": {
     "@eslint/js": "^9.9.1",
-    "@playwright/test": "^1.39.0",
     "@r2wc/react-to-web-component": "^2.1.0",
-    "@tailwindcss/vite": "^4.1.13",
     "@types/node": "^24.5.1",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.18",
-    "date-fns": "^4.1.0",
     "eslint": "^9.9.1",
     "eslint-plugin-react-hooks": "^5.1.0-rc.0",
     "eslint-plugin-react-refresh": "^0.4.11",
@@ -62,8 +75,8 @@
     "lucide-react": "^0.344.0",
     "partysocket": "^1.1.5",
     "postcss": "^8.4.35",
-    "react": ">=16.8.0",
-    "react-dom": ">=16.8.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "react-shadow": "^20.6.0",
     "tailwindcss": "^3.4.1",
     "typescript": "^5.5.3",

@@ -1,60 +1,106 @@
-# Ticketdesk Widget
+# Ticketdesk AI chat widget
 
 [![version](https://img.shields.io/npm/v/ticketdesk-chatbot.svg)](https://www.npmjs.com/package/ticketdesk-chatbot)
-[![license](https://img.shields.io/npm/l/ticketdesk-chatbot.svg)](https://www.npmjs.com/package/ticketdesk-chatbot)
+[![license](https://img.shields.io/npm/l/ticketdesk-chatbot.svg)](https://github.com/ticketdesk-ai/ticketdesk-chatbot/blob/main/LICENSE)
 [![hits per month](https://data.jsdelivr.com/v1/package/npm/ticketdesk-chatbot/badge)](https://www.jsdelivr.com/package/npm/ticketdesk-chatbot)
 
-Ticketdesk chat widget to embed on any website for live customer support + AI chatbot helpdesk, providing instant automated responses, smart self-service, and handoff to human agents when needed for a superior customer support experience.
+The open source chat widget for [Ticketdesk AI](https://ticketdesk.ai). Add it to any website to answer visitors with an AI chatbot and hand the conversation to your team when a person needs to step in.
 
-![Ticketdesk AI Chatbot](/assets/ticketdesk-ai-chatbot.png)
+![Ticketdesk AI chat widget](https://raw.githubusercontent.com/ticketdesk-ai/ticketdesk-chatbot/main/assets/ticketdesk-ai-chatbot.png)
 
-You can:
+The widget renders inside a shadow root, so your site's CSS doesn't change it and its styles don't leak into your page. Colors, position, the welcome message, suggestion buttons and the contact details it asks for are all set from your Ticketdesk AI dashboard. You don't need to change the embed code to update them.
 
-- 🚀 Embed it across **multiple domains**
-- 📚 **Train with your own data** (website, docs, FAQs)
-- 🤖 Connect with **multiple AI models** (ChatGPT, Gemini, Claude, Perplexity, etc.)
-- 👩‍💼 Add human agents for live support
-- 🎨 Customize branding, inbox, escalation rules and automations
+## Add the widget to your site
 
----
-
-## 🚀 Setup Instructions
-
-1. Login to your [Ticketdesk AI](https://ticketdesk.ai) account.
-2. Create a Sites from Settings > Sites.
-3. Copy your Ticketdesk ID  
-   (e.g: `d-xxxx-xxxx-s-xxxxsxxx`).
-4. Paste the ID into the script inside your webpage.
-
----
-
-## 📦 Using CDN (Recommended)
-
-You can load the chatbot script directly from the Ticketdesk AI CDN:
+1. Log in to [Ticketdesk AI](https://app.ticketdesk.ai/settings/chatbots) and open Settings > Chatbots.
+2. Create a chatbot and add your website's domain to its allowed domains. The widget stays hidden on any other domain.
+3. Copy the embed code from the chatbot card and paste it before `</body>`:
 
 ```html
 <script>
-  window.TICKETDESK_ID = 'd-xxxx-xxxx-s-xxxxsxxx'; // Replace with your ID
+  window.TICKETDESK_ID = 'd-xxxxxx_s-xxxxxxxx'; // your Ticketdesk ID
 </script>
-<script src="https://ticketdesk.ai/ticketdesk-chatbot.min.js"></script>
+<script src="https://ticketdesk.ai/ticketdesk-chatbot.min.js" defer></script>
 ```
 
-Or, download the `ticketdesk-chatbot.min.js` locally.
+The same file is on npm CDNs if you prefer to pin a version:
 
+```html
+<script src="https://cdn.jsdelivr.net/npm/ticketdesk-chatbot@0.2.0/dist/ticketdesk-chatbot.min.js" defer></script>
 ```
-<script src="/js/ticketdesk-chatbot.min.js"></script>
+
+If the widget doesn't appear, open the browser console. The widget logs the reason with a `[Ticketdesk AI]` prefix, for example when the page's domain isn't allowed or the ID is malformed.
+
+## Start and stop the widget from code
+
+Leave out `window.TICKETDESK_ID` and the script only defines `window.ticketdesk`. Call `initChatbot` when you want the widget, for example after cookie consent or only on some pages:
+
+```js
+const chat = window.ticketdesk.initChatbot('d-xxxxxx_s-xxxxxxxx');
+
+// Later: unmount the widget and remove it from the page
+chat.close();
 ```
 
-## Change log
+Only one widget runs at a time. Calling `initChatbot` again with the same ID returns the running widget, and with a different ID it replaces it. Loading the script twice on a page is safe: the second copy does nothing.
 
-### July 2026
-- Added suggestions feature
-![Ticketdesk AI Chatbot](/assets/chat-suggestions.png)
+## Use it from npm
+
+```bash
+npm install ticketdesk-chatbot
+```
+
+```js
+import { initChatbot } from 'ticketdesk-chatbot';
+
+const chat = initChatbot('d-xxxxxx_s-xxxxxxxx');
+```
+
+The package bundles its own React, so it works in any framework or none. Importing it during server-side rendering does nothing; call `initChatbot` in the browser, such as in a React `useEffect` that returns `() => chat.close()`.
+
+You can also place the widget with a custom element after the script has loaded:
+
+```html
+<ticketdesk-chatbot ticketdesk-id="d-xxxxxx_s-xxxxxxxx"></ticketdesk-chatbot>
+```
+
+## Develop
+
+```bash
+npm install
+npm run dev          # demo page at http://localhost:5180/?id=d-xxxxxx_s-xxxxxxxx
+npm run build        # type-check, then build dist/ticketdesk-chatbot.min.js (UMD) and .js (ES module)
+npm run lint
+```
+
+`npm run dev` connects to a local Ticketdesk API on `http://localhost:8787`. Builds connect to `https://api.ticketdesk.ai`. Both are set in `src/lib/config.ts`. To try a build in a page, serve this folder with any static server and open `widget.html?id=d-xxxxxx_s-xxxxxxxx`; that page's domain must be allowed in the chatbot settings.
+
+Issues and pull requests are welcome.
+
+## Changelog
+
+### 0.2.0
+
+- The widget opens in the corner chosen in the chatbot settings (bottom right, bottom left, top right or top left). It always used bottom right before.
+- After a dropped connection the widget joins the chat again automatically. Before, replies from your team stopped arriving until the visitor reopened the chat.
+- The launcher shows an unread count for replies that arrive while the chat is closed.
+- The contact form asks only for details the visitor hasn't given yet, and it isn't shown again once they're filled in.
+- Links in messages are clickable and line breaks are kept.
+- Voice messages are recorded in a format the browser supports (MP4 on Safari) and labeled with their real type. The mic button is hidden where recording isn't available.
+- Errors can be dismissed, messages that couldn't be sent show a Retry button, and the menu and emoji picker close on Escape or an outside click.
+- The launcher and chat window sit above the host page's own overlays, and the header has a close button.
+- Buttons have accessible labels, and times use the visitor's locale.
+- `initChatbot` no longer starts a second widget, works when the script loads in `<head>`, and exposes `window.ticketdesk.version`.
+- The npm package has an ES module entry with TypeScript types and an MIT LICENSE file.
+
+### 0.1.6
+
+- Added suggestion buttons.
+
+![Chat suggestions](https://raw.githubusercontent.com/ticketdesk-ai/ticketdesk-chatbot/main/assets/chat-suggestions.png)
 
 ## Support
 
-If you face issues while setting up the chatbot:
-
-- Visit our [Help Center](https://ticketdesk.ai/docs)
-- Reach out via email: support@ticketdesk.ai
-- Or open a ticket directly from your Ticketdesk AI dashboard
+- [Help center](https://ticketdesk.ai/docs)
+- Email: support@ticketdesk.ai
+- Or open a ticket from your Ticketdesk AI dashboard

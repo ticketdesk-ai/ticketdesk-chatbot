@@ -2,6 +2,20 @@ import { useState, useRef, useEffect } from 'react';
 import { Mic, MicOff, Square, Play, Pause, Trash2 } from 'lucide-react';
 import type { ChatBotConfig } from '../types/widget';
 
+// First format the browser can record: WebM/Opus in Chrome and Firefox,
+// MP4/AAC in Safari.
+const RECORDING_FORMATS = [
+  { mime: 'audio/webm;codecs=opus', ext: 'webm' },
+  { mime: 'audio/webm', ext: 'webm' },
+  { mime: 'audio/mp4', ext: 'm4a' },
+  { mime: 'audio/ogg;codecs=opus', ext: 'ogg' },
+];
+
+const pickRecordingFormat = () =>
+  typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported
+    ? RECORDING_FORMATS.find((f) => MediaRecorder.isTypeSupported(f.mime))
+    : undefined;
+
 interface AudioRecorderProps {
   onAudioRecorded: (file: File) => void;
   config: ChatBotConfig;
@@ -20,6 +34,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const formatRef = useRef(RECORDING_FORMATS[0]);
 
   useEffect(() => {
     return () => {
@@ -30,6 +45,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
       }
+      audioRef.current?.pause();
     };
   }, []);
 
@@ -40,7 +56,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
       setHasPermission(true);
       return true;
     } catch (error) {
-      console.error('Microphone permission denied:', error);
+      console.warn('[Ticketdesk AI] Microphone permission denied:', error);
       setHasPermission(false);
       return false;
     }
@@ -53,9 +69,14 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
     try {
       audioChunksRef.current = [];
 
-      const mediaRecorder = new MediaRecorder(streamRef.current, {
-        mimeType: 'audio/webm;codecs=opus',
-      });
+      const format = pickRecordingFormat();
+      const mediaRecorder = format
+        ? new MediaRecorder(streamRef.current, { mimeType: format.mime })
+        : new MediaRecorder(streamRef.current);
+      formatRef.current = format ?? {
+        mime: mediaRecorder.mimeType || 'audio/webm',
+        ext: 'webm',
+      };
 
       mediaRecorderRef.current = mediaRecorder;
 
@@ -67,7 +88,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
 
       mediaRecorder.onstop = () => {
         const audioBlob = new Blob(audioChunksRef.current, {
-          type: 'audio/webm;codecs=opus',
+          type: formatRef.current.mime,
         });
         setAudioBlob(audioBlob);
 
@@ -87,7 +108,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
         setRecordingTime((prev) => prev + 1);
       }, 1000);
     } catch (error) {
-      console.error('Error starting recording:', error);
+      console.warn('[Ticketdesk AI] Could not start recording:', error);
     }
   };
 
@@ -154,8 +175,10 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
 
   const sendAudio = () => {
     if (audioBlob) {
-      const audioFile = new File([audioBlob], `recording.wav`, {
-        type: 'audio/wav',
+      const { mime, ext } = formatRef.current;
+      // Drop codec parameters: "audio/webm;codecs=opus" -> "audio/webm"
+      const audioFile = new File([audioBlob], `recording-${Date.now()}.${ext}`, {
+        type: mime.split(';')[0],
       });
 
       onAudioRecorded(audioFile);
@@ -189,12 +212,27 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
+  // No recording support (old browser, or a page served over plain http).
+  if (
+    typeof MediaRecorder === 'undefined' ||
+    !navigator.mediaDevices?.getUserMedia
+  ) {
+    return null;
+  }
+
   // Permission denied state - show as disabled mic button
   if (hasPermission === false) {
     return (
       <button
         type="button"
-        onClick={checkPermissions}
+        onClick={async () => {
+          if (await checkPermissions()) {
+            // Only checking: release the mic until recording starts.
+            streamRef.current?.getTracks().forEach((track) => track.stop());
+            streamRef.current = null;
+          }
+        }}
+        aria-label="Microphone access denied. Click to retry."
         className="p-2 text-gray-400 hover:text-gray-600 transition-colors"
         title="Microphone access denied. Click to retry."
       >
@@ -221,6 +259,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
         {audioBlob && (
           <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={playAudio}
               className="p-1 text-gray-600 hover:text-gray-800 transition-colors"
               title={isPlaying ? 'Pause' : 'Play'}
@@ -242,6 +281,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
           {isRecording && (
             <>
               <button
+                type="button"
                 onClick={isPaused ? resumeRecording : pauseRecording}
                 className="p-1 text-gray-600 hover:text-gray-800 transition-colors"
                 title={isPaused ? 'Resume' : 'Pause'}
@@ -253,6 +293,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
                 )}
               </button>
               <button
+                type="button"
                 onClick={stopRecording}
                 className="p-1 text-red-600 hover:text-red-800 transition-colors"
                 title="Stop recording"
@@ -265,6 +306,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
           {audioBlob && (
             <>
               <button
+                type="button"
                 onClick={sendAudio}
                 style={{ backgroundColor: config.color }}
                 className="px-2 py-1 text-white text-xs rounded hover:opacity-90 transition-opacity"
@@ -273,6 +315,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
                 Send
               </button>
               <button
+                type="button"
                 onClick={cancelRecording}
                 className="p-1 text-gray-600 hover:text-red-600 transition-colors"
                 title="Delete recording"
@@ -291,6 +334,7 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
     <button
       type="button"
       onClick={startRecording}
+      aria-label="Record a voice message"
       className="p-2 text-gray-500 hover:text-gray-700 transition-colors"
       title="Record audio message"
     >

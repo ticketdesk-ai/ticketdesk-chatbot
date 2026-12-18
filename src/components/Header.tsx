@@ -8,9 +8,10 @@ import {
   Power,
   ArrowLeft,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { ChatBotConfig, ChatState } from '../types/widget';
-import { formatDistanceToNow } from 'date-fns';
+import { formatTimeAgo } from '../utils/helper';
+import { useDismiss } from '../hooks/useDismiss';
 
 interface HeaderProps {
   onClose: () => void;
@@ -30,6 +31,7 @@ export function Header({
   onClose,
   onToggleMaximize,
   isMaximized,
+  isConnected,
   chatState,
   currentView,
   onBackToChat,
@@ -39,139 +41,117 @@ export function Header({
   config,
 }: HeaderProps) {
   const [showDropdown, setShowDropdown] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setShowDropdown(false), []);
+  useDismiss(menuRef, showDropdown, closeMenu);
 
-  const getHeaderTitle = () => {
-    switch (currentView) {
-      case 'recent-chats':
-        return 'Recent chats';
-      default:
-        return config.name;
-    }
-  };
+  const isOnline = chatState.operators?.length > 0;
 
-  const renderConnectionStatus = () => {
-    if (chatState.operators?.length > 0) {
-      return 'Online';
-    }
+  const status = (() => {
+    if (!isConnected) return { text: 'Connecting...', dot: 'bg-yellow-300' };
+    if (isOnline) return { text: 'Online', dot: 'bg-green-400' };
     if (chatState.lastActive) {
-      // human readable last active
-      const lastActiveTime = formatDistanceToNow(chatState.lastActive, {
-        addSuffix: true,
-      });
-      return `Last seen ${lastActiveTime}`;
+      return {
+        text: `Last seen ${formatTimeAgo(chatState.lastActive)}`,
+        dot: 'bg-gray-300',
+      };
     }
-    return 'Offline';
-  };
+    return { text: 'Offline', dot: 'bg-gray-300' };
+  })();
 
-  const showBackButton = currentView !== 'chat';
-  const showConnectionStatus = currentView === 'chat';
+  const menuItem = (icon: ReactNode, label: string, action: () => void) => (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        action();
+        closeMenu();
+      }}
+      className="w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-100 flex items-center gap-2"
+    >
+      {icon}
+      {label}
+    </button>
+  );
 
   return (
     <div
       style={{ backgroundColor: config.color }}
       className="p-6 rounded-t-lg text-white"
     >
-      <div className="flex justify-between items-center">
-        <div>
-          <div className="flex items-center gap-3">
-            {showBackButton && (
-              <button
-                onClick={onBackToChat}
-                className="p-1 hover:bg-white/10 rounded-full transition-colors"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
+      <div className="flex justify-between items-center gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          {currentView !== 'chat' && (
+            <button
+              type="button"
+              onClick={onBackToChat}
+              aria-label="Back to chat"
+              className="p-1 hover:bg-white/10 rounded-full transition-colors"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          )}
+          <div className="min-w-0">
+            <h3 className="font-semibold text-lg truncate">
+              {currentView === 'recent-chats' ? 'Recent chats' : config.name}
+            </h3>
+            {currentView === 'chat' && (
+              <div className="flex items-center gap-2 mt-1">
+                <div className={`w-2 h-2 rounded-full ${status.dot}`} />
+                <p className="text-sm opacity-90" aria-live="polite">
+                  {status.text}
+                </p>
+              </div>
             )}
-            <div>
-              <h3 className="font-semibold text-lg">{getHeaderTitle()}</h3>
-              {showConnectionStatus && (
-                <div className="flex items-center gap-2 mt-1">
-                  <div
-                    className={`w-2 h-2 rounded-full ${
-                      chatState.operators?.length > 0
-                        ? 'bg-green-400'
-                        : 'bg-red-400'
-                    }`}
-                  />
-                  <p className="text-sm opacity-90">
-                    {renderConnectionStatus()}
-                  </p>
-                </div>
-              )}
-            </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="relative">
+
+        <div className="flex items-center gap-1">
+          <div className="relative" ref={menuRef}>
             <button
+              type="button"
               onClick={() => setShowDropdown(!showDropdown)}
+              aria-label="Chat options"
+              aria-haspopup="menu"
+              aria-expanded={showDropdown}
               className="p-2 hover:bg-white/10 rounded-full transition-colors"
             >
               <MoreVertical className="h-4 w-4" />
             </button>
 
             {showDropdown && (
-              <div className="absolute right-0 top-full mt-2 bg-white rounded-lg shadow-lg py-2 min-w-48 z-50">
-                <button
-                  onClick={() => {
-                    onStartNewChat();
-                    setShowDropdown(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                >
-                  <Plus className="h-4 w-4" />
-                  Start New Chat
-                </button>
-                <button
-                  onClick={() => {
-                    onEndChat();
-                    setShowDropdown(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                >
-                  <Power className="h-4 w-4" />
-                  End Chat
-                </button>
-                <button
-                  onClick={() => {
-                    onViewRecentChats();
-                    setShowDropdown(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                >
-                  <MessageSquare className="h-4 w-4" />
-                  View Recent Chats
-                </button>
-                <hr />
-                <button
-                  onClick={() => {
-                    onToggleMaximize();
-                    setShowDropdown(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                >
-                  {isMaximized ? (
-                    <>
-                      <Minimize2 className="h-4 w-4" /> Minimize
-                    </>
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2 bg-white rounded-lg shadow-lg py-2 min-w-48 z-50"
+              >
+                {menuItem(<Plus className="h-4 w-4" />, 'Start new chat', onStartNewChat)}
+                {menuItem(<Power className="h-4 w-4" />, 'End chat', onEndChat)}
+                {menuItem(
+                  <MessageSquare className="h-4 w-4" />,
+                  'View recent chats',
+                  onViewRecentChats
+                )}
+                <hr className="my-1" />
+                {menuItem(
+                  isMaximized ? (
+                    <Minimize2 className="h-4 w-4" />
                   ) : (
-                    <>
-                      <Maximize2 className="h-4 w-4" /> Maximize
-                    </>
-                  )}
-                </button>
-                <button
-                  onClick={() => {
-                    onClose();
-                    setShowDropdown(false);
-                  }}
-                  className="w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                >
-                  <X className="h-4 w-4" /> Close
-                </button>
+                    <Maximize2 className="h-4 w-4" />
+                  ),
+                  isMaximized ? 'Minimize' : 'Maximize',
+                  onToggleMaximize
+                )}
               </div>
             )}
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close chat"
+            className="p-2 hover:bg-white/10 rounded-full transition-colors"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </div>

@@ -10,7 +10,7 @@ const COMMON_EMOJIS = [
   '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '☹️', '😣',
   '😖', '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '🤬',
   '👍', '👎', '👌', '✌️', '🤞', '🤟', '🤘', '🤙', '👈', '👉',
-  '👆', '🖕', '👇', '☝️', '👋', '🤚', '🖐️', '✋', '🖖', '👏',
+  '👆', '👇', '☝️', '👋', '🤚', '🖐️', '✋', '🖖', '👏',
   '🙌', '🤲', '🤝', '🙏', '✍️', '💪', '🦾', '🦿', '🦵', '🦶',
   '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔',
   '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '☮️'
@@ -23,6 +23,8 @@ export function EmojiPicker({ onEmojiSelect, onClose }: EmojiPickerProps) {
         {COMMON_EMOJIS.map((emoji, index) => (
           <button
             key={index}
+            type="button"
+            aria-label={`Insert ${emoji}`}
             onClick={() => {
               onEmojiSelect(emoji);
               onClose();

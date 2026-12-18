@@ -1,15 +1,22 @@
-import type { Message, ChatSession, ChatState, Suggestion } from '../types/widget';
+import { useState } from 'react';
+import { AlertCircle, X } from 'lucide-react';
+import type {
+  Message,
+  ChatSession,
+  ChatState,
+  ChatBotConfig,
+  CustomerProfile,
+} from '../types/widget';
 import { Header } from './Header';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { RecentChats } from './RecentChats';
 import { EmailWarning } from './EmailWarning';
-import { useState } from 'react';
-import type { ChatBotConfig } from '../types/widget';
-import { AlertCircle } from 'lucide-react';
+import { Z_INDEX } from '../lib/config';
+import { windowPositionClasses } from '../lib/position';
 
 interface ChatWindowProps {
-  ticketdeskId: string;
+  chatbotId: string;
   isOpen: boolean;
   isMaximized: boolean;
   isConnected: boolean;
@@ -17,25 +24,22 @@ interface ChatWindowProps {
   messages: Message[];
   sessions: ChatSession[];
   chatState: ChatState;
+  sessionId: string | null;
   selectedSession: ChatSession | null;
   onStartNewChat: () => void;
   onEndChat: () => void;
   onLoadSession: (sessionId: string) => void;
   onGetRecentChats: () => void;
-  onUpdateProfile: (profile: {
-    name?: string;
-    email?: string;
-    phone?: string;
-  }) => void;
+  onUpdateProfile: (profile: CustomerProfile) => void;
   errorMessage: string | null;
-  setErrorMessage: (value: string) => void;
+  setErrorMessage: (value: string | null) => void;
   onClose: () => void;
   onToggleMaximize: () => void;
   onSendMessage: (message: Message) => void;
 }
 
 export function ChatWindow({
-  ticketdeskId,
+  chatbotId,
   isOpen,
   isMaximized,
   isConnected,
@@ -43,6 +47,7 @@ export function ChatWindow({
   messages,
   sessions,
   chatState,
+  sessionId,
   selectedSession,
   onStartNewChat,
   onEndChat,
@@ -56,45 +61,50 @@ export function ChatWindow({
   onSendMessage,
 }: ChatWindowProps) {
   const [currentView, setCurrentView] = useState<'chat' | 'recent-chats'>(
-    'chat',
+    'chat'
   );
   if (!isOpen) return null;
 
   const windowClasses = isMaximized
     ? 'fixed inset-4 w-auto h-auto max-w-none max-h-none min-h-0'
-    : 'fixed bottom-24 right-6 w-[400px] max-w-[calc(100vw-3rem)] h-[75vh] max-h-[800px] min-h-[400px]';
+    : `fixed ${windowPositionClasses(config.position)} w-[400px] max-w-[calc(100vw-3rem)] h-[75vh] max-h-[800px] min-h-[400px]`;
 
   const handleViewRecentChats = () => {
     setCurrentView('recent-chats');
     onGetRecentChats();
   };
 
-  const handleBackToChat = () => {
+  const handleLoadSession = (id: string) => {
+    onLoadSession(id);
     setCurrentView('chat');
   };
 
-  const handleLoadSession = (sessionId: string) => {
-    onLoadSession(sessionId);
+  const handleStartNewChat = () => {
+    onStartNewChat();
     setCurrentView('chat');
   };
 
-  const handleProfileUpdate = (profile: {
-    name?: string;
-    email?: string;
-    phone?: string;
-  }) => {
+  const handleProfileUpdate = (profile: CustomerProfile) => {
     onUpdateProfile(profile);
     setCurrentView('chat');
   };
-  
+
+  // Nudge for an email after a couple of messages, unless the chatbot
+  // doesn't collect email or a contact form is already on screen.
+  const asksForEmail = config.fields?.includes('email');
   const hasEmailWarning =
+    asksForEmail &&
     selectedSession &&
     !selectedSession.email &&
-    messages.filter((x) => x.from === 'user').length > 1;
+    !messages.some((m) => m.type === 'form') &&
+    messages.filter((m) => m.from === 'user').length > 1;
 
   return (
     <div
-      className={`${windowClasses} bg-white rounded-lg shadow-2xl flex flex-col animate-slide-up z-50`}
+      role="dialog"
+      aria-label={config.name}
+      style={{ zIndex: Z_INDEX }}
+      className={`${windowClasses} bg-white rounded-lg shadow-2xl flex flex-col animate-slide-up`}
     >
       <Header
         onClose={onClose}
@@ -103,8 +113,8 @@ export function ChatWindow({
         isConnected={isConnected}
         chatState={chatState}
         currentView={currentView}
-        onBackToChat={handleBackToChat}
-        onStartNewChat={onStartNewChat}
+        onBackToChat={() => setCurrentView('chat')}
+        onStartNewChat={handleStartNewChat}
         onEndChat={onEndChat}
         onViewRecentChats={handleViewRecentChats}
         config={config}
@@ -125,16 +135,27 @@ export function ChatWindow({
           )}
 
           {errorMessage && (
-            <div className="px-6 py-3 bg-red-100 text-sm border-t border-red-200 text-red-800 hover:text-red-900 flex items-center gap-2 text-left">
-              <AlertCircle className="h-4 w-4 text-red-600" />
-              {errorMessage}
+            <div
+              role="alert"
+              className="px-6 py-3 bg-red-100 text-sm border-t border-red-200 text-red-800 flex items-center gap-2 text-left"
+            >
+              <AlertCircle className="h-4 w-4 flex-shrink-0 text-red-600" />
+              <span className="flex-1">{errorMessage}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMessage(null)}
+                aria-label="Dismiss"
+                className="p-1 rounded hover:bg-red-200 transition-colors"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           )}
 
           <MessageInput
-            ticketdeskId={ticketdeskId}
+            chatbotId={chatbotId}
+            sessionId={sessionId}
             config={config}
-            selectedSession={selectedSession}
             onSendMessage={onSendMessage}
             onError={setErrorMessage}
           />
@@ -144,6 +165,7 @@ export function ChatWindow({
       {currentView === 'recent-chats' && (
         <RecentChats
           sessions={sessions}
+          currentSessionId={sessionId}
           onLoadSession={handleLoadSession}
           config={config}
         />
