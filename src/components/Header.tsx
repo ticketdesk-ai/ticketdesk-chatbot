@@ -14,6 +14,8 @@ import { formatTimeAgo } from '../utils/helper';
 import { useDismiss } from '../hooks/useDismiss';
 
 interface HeaderProps {
+  /** Inline on a page: no close / maximize controls */
+  inline?: boolean;
   onClose: () => void;
   onToggleMaximize: () => void;
   isMaximized: boolean;
@@ -28,6 +30,7 @@ interface HeaderProps {
 }
 
 export function Header({
+  inline,
   onClose,
   onToggleMaximize,
   isMaximized,
@@ -131,27 +134,33 @@ export function Header({
                   'View recent chats',
                   onViewRecentChats
                 )}
-                <hr className="my-1" />
-                {menuItem(
-                  isMaximized ? (
-                    <Minimize2 className="h-4 w-4" />
-                  ) : (
-                    <Maximize2 className="h-4 w-4" />
-                  ),
-                  isMaximized ? 'Minimize' : 'Maximize',
-                  onToggleMaximize
+                {!inline && (
+                  <>
+                    <hr className="my-1" />
+                    {menuItem(
+                      isMaximized ? (
+                        <Minimize2 className="h-4 w-4" />
+                      ) : (
+                        <Maximize2 className="h-4 w-4" />
+                      ),
+                      isMaximized ? 'Minimize' : 'Maximize',
+                      onToggleMaximize
+                    )}
+                  </>
                 )}
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close chat"
-            className="p-2 hover:bg-white/10 rounded-full transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close chat"
+              className="p-2 hover:bg-white/10 rounded-full transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>

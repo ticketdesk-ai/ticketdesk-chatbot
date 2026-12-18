@@ -17,6 +17,8 @@ import { windowPositionClasses } from '../lib/position';
 
 interface ChatWindowProps {
   chatbotId: string;
+  /** Fills its container on a page instead of floating over it */
+  inline?: boolean;
   isOpen: boolean;
   isMaximized: boolean;
   isConnected: boolean;
@@ -40,6 +42,7 @@ interface ChatWindowProps {
 
 export function ChatWindow({
   chatbotId,
+  inline,
   isOpen,
   isMaximized,
   isConnected,
@@ -65,7 +68,9 @@ export function ChatWindow({
   );
   if (!isOpen) return null;
 
-  const windowClasses = isMaximized
+  const windowClasses = inline
+    ? 'relative w-full h-full min-h-0'
+    : isMaximized
     ? 'fixed inset-4 w-auto h-auto max-w-none max-h-none min-h-0'
     : `fixed ${windowPositionClasses(config.position)} w-[400px] max-w-[calc(100vw-3rem)] h-[75vh] max-h-[800px] min-h-[400px]`;
 
@@ -103,10 +108,11 @@ export function ChatWindow({
     <div
       role="dialog"
       aria-label={config.name}
-      style={{ zIndex: Z_INDEX }}
-      className={`${windowClasses} bg-white rounded-lg shadow-2xl flex flex-col animate-slide-up`}
+      style={inline ? undefined : { zIndex: Z_INDEX }}
+      className={`${windowClasses} bg-white flex flex-col ${inline ? '' : 'rounded-lg shadow-2xl animate-slide-up'}`}
     >
       <Header
+        inline={inline}
         onClose={onClose}
         onToggleMaximize={onToggleMaximize}
         isMaximized={isMaximized}

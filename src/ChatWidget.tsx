@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import root from 'react-shadow';
 import { ChatButton } from './components/ChatButton';
 import { ChatWindow } from './components/ChatWindow';
@@ -33,7 +33,14 @@ const HOST_STYLES = `
 
 const shadowStyles = HOST_STYLES + normalizeTailwind(styles);
 
-export function ChatWidget({ ticketdeskId }: { ticketdeskId: string }) {
+export function ChatWidget({
+  ticketdeskId,
+  inline = false,
+}: {
+  ticketdeskId: string;
+  /** Render the chat open, filling its container (no launcher button) */
+  inline?: boolean;
+}) {
   const parsed = parseTicketdeskId(ticketdeskId);
   if (!parsed) {
     console.warn(
@@ -41,19 +48,36 @@ export function ChatWidget({ ticketdeskId }: { ticketdeskId: string }) {
     );
     return null;
   }
-  return <ChatWidgetInner roomId={parsed.roomId} chatbotId={parsed.chatbotId} />;
+  return (
+    <ChatWidgetInner
+      roomId={parsed.roomId}
+      chatbotId={parsed.chatbotId}
+      inline={inline}
+    />
+  );
 }
 
 function ChatWidgetInner({
   roomId,
   chatbotId,
+  inline,
 }: {
   roomId: string;
   chatbotId: string;
+  inline: boolean;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [open, setIsOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
+  const isOpen = inline || open;
   const chat = useChatHook({ roomId, chatbotId, isOpen });
+  const { isLoading, loadSession } = chat;
+
+  // Inline: always open, so join the stored session as soon as connected
+  useEffect(() => {
+    if (inline && !isLoading) {
+      loadSession(getLocalStorage(storageKeys(chatbotId).sessionId));
+    }
+  }, [inline, isLoading, loadSession, chatbotId]);
 
   const toggleChatbox = (open: boolean) => {
     if (open) {
@@ -69,16 +93,19 @@ function ChatWidgetInner({
   }
 
   return (
-    <root.div style={{ display: 'block' }}>
+    <root.div style={{ display: 'block', height: inline ? '100%' : undefined }}>
       <style>{shadowStyles}</style>
-      <ChatButton
-        isOpen={isOpen}
-        onClick={() => toggleChatbox(!isOpen)}
-        config={chat.config}
-        unreadCount={chat.unreadCount}
-      />
+      {!inline && (
+        <ChatButton
+          isOpen={isOpen}
+          onClick={() => toggleChatbox(!isOpen)}
+          config={chat.config}
+          unreadCount={chat.unreadCount}
+        />
+      )}
       <ChatWindow
         chatbotId={chatbotId}
+        inline={inline}
         isOpen={isOpen}
         isMaximized={isMaximized}
         isConnected={chat.isConnected}

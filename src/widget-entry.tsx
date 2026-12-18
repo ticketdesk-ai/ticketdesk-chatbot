@@ -1,6 +1,6 @@
 import r2wc from '@r2wc/react-to-web-component';
 import { ChatWidget } from './ChatWidget';
-import { initChatbot, type ChatbotHandle } from './widget-init';
+import { initChatbot, type ChatbotHandle, type ChatbotOptions } from './widget-init';
 
 export const version: string = __TICKETDESK_CHATBOT_VERSION__;
 
@@ -41,4 +41,4 @@ if (typeof window !== 'undefined') {
 }
 
 export { initChatbot };
-export type { ChatbotHandle };
+export type { ChatbotHandle, ChatbotOptions };
