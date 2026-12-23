@@ -335,10 +335,10 @@ export function AudioRecorder({ onAudioRecorded, config }: AudioRecorderProps) {
       type="button"
       onClick={startRecording}
       aria-label="Record a voice message"
-      className="p-2 text-gray-500 hover:text-gray-700 transition-colors"
-      title="Record audio message"
+      className="p-2 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+      title="Record a voice message"
     >
-      <Mic className="h-5 w-5" />
+      <Mic className="h-4 w-4" />
     </button>
   );
 }

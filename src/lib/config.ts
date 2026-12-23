@@ -30,4 +30,6 @@ export function parseTicketdeskId(
 export const storageKeys = (chatbotId: string) => ({
   sessionId: `ti_${chatbotId}_session_id`,
   clientId: `ti_${chatbotId}_client_id`,
+  // "off" when the visitor muted new-reply sounds
+  sound: `ti_${chatbotId}_sound`,
 });

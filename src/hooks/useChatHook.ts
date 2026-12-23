@@ -5,9 +5,10 @@ import type {
   ChatState,
   ChatBotConfig,
   CustomerProfile,
+  FeedbackRating,
+  ProfileField,
 } from '../types/widget';
 import {
-  formatFieldList,
   generateId,
   getLocalStorage,
   setLocalStorage,
@@ -27,8 +28,7 @@ const DEFAULT_CONFIG: ChatBotConfig = {
 
 // The typing indicator hides itself if no message follows within this time.
 const TYPING_TIMEOUT_MS = 10_000;
-// Delay before asking for contact details after the visitor's message.
-const PROFILE_PROMPT_DELAY_MS = 1_000;
+const TYPING_THROTTLE_MS = 3_000;
 
 interface UseChatHookOptions {
   roomId: string;
@@ -58,6 +58,12 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  // Latest reply that arrived while the window was closed (launcher preview)
+  const [unreadPreview, setUnreadPreview] = useState<Message | null>(null);
+  const [isJoining, setIsJoining] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => getLocalStorage(keys.sound) !== 'off'
+  );
   const [chatState, setChatState] = useState<ChatState>({
     lastActive: undefined,
     isTyping: false,
@@ -71,6 +77,10 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
   const clientIdRef = useRef(clientId);
   const selectedSessionRef = useRef(selectedSession);
   const isOpenRef = useRef(isOpen);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
   configRef.current = config;
   sessionIdRef.current = sessionId;
   clientIdRef.current = clientId;
@@ -81,6 +91,12 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
   // join is in flight. The server only routes replies to a connection after
   // it joins, so this is used to re-join after a reconnect.
   const joinedSessionRef = useRef<string | 'pending' | null>(null);
+  // The chat shown before "New chat", restored if the server refuses it
+  const newChatFallbackRef = useRef<{
+    joined: string;
+    messages: Message[];
+    session: ChatSession | null;
+  } | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -92,7 +108,10 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
   );
 
   useEffect(() => {
-    if (isOpen) setUnreadCount(0);
+    if (isOpen) {
+      setUnreadCount(0);
+      setUnreadPreview(null);
+    }
   }, [isOpen]);
 
   useEffect(() => {
@@ -107,6 +126,7 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
     };
 
     const playNotification = () => {
+      if (!soundEnabledRef.current) return;
       if (!audioRef.current) {
         audioRef.current = new Audio(NOTIFICATION_SOUND_URL);
         audioRef.current.volume = 0.25;
@@ -139,7 +159,17 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
         console.warn(`[Ticketdesk AI] ${error}`);
         if (joinedSessionRef.current === 'pending') {
           joinedSessionRef.current = null;
+          setIsJoining(false);
+          // "New chat" was refused (e.g. the daily limit): the connection is
+          // still on the previous chat, so show that one again.
+          const previous = newChatFallbackRef.current;
+          if (previous) {
+            joinedSessionRef.current = previous.joined;
+            setMessages(previous.messages);
+            setSelectedSession(previous.session);
+          }
         }
+        newChatFallbackRef.current = null;
         setErrorMessage(error);
         return;
       }
@@ -170,8 +200,10 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
             setClientId(data.client_id);
             setLocalStorage(keys.clientId, data.client_id);
           }
+          newChatFallbackRef.current = null;
           setMessages(withWelcome(data.messages || []));
           setSelectedSession(data.session ?? null);
+          setIsJoining(false);
           setErrorMessage(null);
           setChatState((prev) => ({
             ...prev,
@@ -216,8 +248,11 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
               : [...prev, message]
           );
           clearTyping();
-          if (message.from !== 'user') {
-            if (!isOpenRef.current) setUnreadCount((n) => n + 1);
+          if (message.from === 'ai' || message.from === 'operator') {
+            if (!isOpenRef.current) {
+              setUnreadCount((n) => n + 1);
+              setUnreadPreview(message);
+            }
             if (!isOpenRef.current || document.hidden || !document.hasFocus()) {
               playNotification();
             }
@@ -266,8 +301,10 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
     };
   }, [socket, send, keys.sessionId, keys.clientId]);
 
+  // `profile`: contact details from the pre-chat form, saved before the
+  // message so the team (and the AI) see them with the first message.
   const sendMessage = useCallback(
-    (msg: Message) => {
+    (msg: Message, profile?: CustomerProfile): boolean => {
       const message: Message = { ...msg, id: msg.id ?? generateId() };
       const upsert = (m: Message) =>
         setMessages((prev) =>
@@ -280,14 +317,25 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
       if (!currentSession || joinedSessionRef.current !== currentSession) {
         upsert({ ...message, status: 'failed' });
         setErrorMessage('Still connecting to chat. Please try again in a moment.');
-        return;
+        return false;
       }
       // Don't let the socket queue it: it would be flushed before the
       // automatic re-join, and the server would not link it to this visitor.
       if (socket.readyState !== WebSocket.OPEN) {
         upsert({ ...message, status: 'failed' });
         setErrorMessage('Connection lost. Reconnecting...');
-        return;
+        return false;
+      }
+
+      if (profile && Object.keys(profile).length) {
+        send({
+          type: 'session:update',
+          client_id: clientIdRef.current,
+          session_id: currentSession,
+          data: profile,
+          silent: true,
+        });
+        setSelectedSession((prev) => (prev ? { ...prev, ...profile } : prev));
       }
 
       upsert({ ...message, status: 'sent' });
@@ -297,29 +345,7 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
         client_id: clientIdRef.current,
         message: { ...message, status: 'sent' },
       });
-
-      // Ask for any contact details the chatbot wants and we don't have yet.
-      const missing = (configRef.current.fields || []).filter(
-        (field) => !selectedSessionRef.current?.[field]
-      );
-      if (missing.length) {
-        setTimeout(() => {
-          setMessages((prev) => {
-            if (prev.some((m) => m.type === 'form')) return prev;
-            return [
-              ...prev,
-              {
-                id: generateId(),
-                from: 'agent',
-                content: `Please provide your ${formatFieldList(missing)}.`,
-                type: 'form',
-                fields: missing,
-                timestamp: Date.now(),
-              },
-            ];
-          });
-        }, PROFILE_PROMPT_DELAY_MS);
-      }
+      return true;
     },
     [send, socket]
   );
@@ -332,6 +358,7 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
       if (!newSessionId && joinedSessionRef.current === 'pending') return;
 
       joinedSessionRef.current = 'pending';
+      setIsJoining(true);
       send({
         type: newSessionId ? 'session:join' : 'session:new',
         session_id: newSessionId,
@@ -344,8 +371,20 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
 
   // The server answers with `session:joined`, which sets the welcome message.
   const startNewChat = useCallback(() => {
+    const joined = joinedSessionRef.current;
+    newChatFallbackRef.current =
+      joined && joined !== 'pending'
+        ? {
+            joined,
+            messages: messagesRef.current,
+            session: selectedSessionRef.current,
+          }
+        : null;
     joinedSessionRef.current = 'pending';
+    setIsJoining(true);
     setMessages([]);
+    setSelectedSession(null);
+    setErrorMessage(null);
     send({ type: 'session:new', client_id: clientIdRef.current });
   }, [send]);
 
@@ -376,13 +415,66 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
         });
       }
       setSelectedSession((prev) => (prev ? { ...prev, ...data } : prev));
-      // Keep the prompt in the conversation but remove its inputs.
-      setMessages((prev) =>
-        prev.map((m) => (m.type === 'form' ? { ...m, type: 'text' } : m))
-      );
     },
     [send]
   );
+
+  // Thumbs up / down on a reply; the same rating again clears it.
+  const rateMessage = useCallback(
+    (messageId: string, rating: FeedbackRating) => {
+      const target = messagesRef.current.find((m) => m.id === messageId);
+      if (!target) return;
+      const next: FeedbackRating | null =
+        target.meta?.feedback === rating ? null : rating;
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId) return m;
+          const meta = { ...(m.meta ?? {}) };
+          if (next) meta.feedback = next;
+          else delete meta.feedback;
+          return { ...m, meta };
+        })
+      );
+      if (!sessionIdRef.current || !clientIdRef.current) return;
+      send({
+        type: 'message:feedback',
+        session_id: sessionIdRef.current,
+        client_id: clientIdRef.current,
+        message_id: messageId,
+        rating: next,
+      });
+    },
+    [send]
+  );
+
+  // Lets the team see the visitor typing; at most one event every few seconds.
+  const lastTypingSentRef = useRef(0);
+  const sendTyping = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < TYPING_THROTTLE_MS) return;
+    if (!sessionIdRef.current || joinedSessionRef.current !== sessionIdRef.current) return;
+    if (socket.readyState !== WebSocket.OPEN) return;
+    lastTypingSentRef.current = now;
+    send({
+      type: 'message:typing',
+      session_id: sessionIdRef.current,
+      client_id: clientIdRef.current,
+    });
+  }, [send, socket]);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      setLocalStorage(keys.sound, prev ? 'off' : 'on');
+      return !prev;
+    });
+  }, [keys.sound]);
+
+  // Contact details the chatbot asks for that this visitor hasn't given.
+  // None until the session is joined: a returning visitor's saved details
+  // arrive with it, so the form doesn't flash up and vanish.
+  const missingFields: ProfileField[] = selectedSession
+    ? (config.fields || []).filter((field) => !selectedSession[field])
+    : [];
 
   return {
     messages,
@@ -391,7 +483,14 @@ export function useChatHook({ roomId, chatbotId, isOpen }: UseChatHookOptions) {
     endCurrentChat,
     getRecentChats,
     updateProfile,
+    rateMessage,
+    sendTyping,
     loadSession,
+    missingFields,
+    isJoining,
+    soundEnabled,
+    toggleSound,
+    unreadPreview,
     sessions,
     selectedSession,
     isConnected,
