@@ -26,7 +26,7 @@ The widget renders inside a shadow root, so your site's CSS doesn't change it an
 The same file is on npm CDNs if you prefer to pin a version:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/ticketdesk-chatbot@0.4.0/dist/ticketdesk-chatbot.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/ticketdesk-chatbot@0.4.1/dist/ticketdesk-chatbot.min.js" defer></script>
 ```
 
 If the widget doesn't appear, open the browser console. The widget logs the reason with a `[Ticketdesk AI]` prefix, for example when the page's domain isn't allowed or the ID is malformed.
@@ -90,6 +90,10 @@ npm run lint
 Issues and pull requests are welcome.
 
 ## Changelog
+
+### 0.4.1
+
+- The widget keeps its size on sites that change the page's root font size. Shopify's Dawn-based themes set it to 62.5%, which made the text, buttons and spacing about a third smaller. Sizes inside the widget no longer depend on the site's CSS.
 
 ### 0.4.0
 

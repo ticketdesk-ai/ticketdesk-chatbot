@@ -8,9 +8,18 @@ import { parseTicketdeskId, storageKeys } from './lib/config';
 import { getLocalStorage } from './utils/helper';
 
 // Tailwind targets :root; inside a shadow root that has to be :host.
+// rem is relative to the page's <html> font size even inside a shadow root,
+// and many sites change it (Shopify's Dawn themes use 62.5%, so 1rem = 10px),
+// which shrank the whole widget. Tailwind's sizes assume 1rem = 16px, so they
+// become px here and the widget looks the same on every site.
 function normalizeTailwind(css: string): string {
   return css
     .replace(/:root\b/g, ':host')
+    .replace(
+      /(^|[^\w.-])(-?\d*\.?\d+)rem\b/g,
+      (_, before: string, n: string) =>
+        `${before}${parseFloat((parseFloat(n) * 16).toFixed(4))}px`
+    )
     .replaceAll('((-webkit-hyphens:none)) and ', '')
     .replaceAll('(-webkit-hyphens: none) and ', '');
 }
