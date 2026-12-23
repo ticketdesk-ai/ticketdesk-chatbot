@@ -1,21 +1,38 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { Paperclip, Send, Smile } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUp, CheckCircle2, Loader2, Paperclip, Plus, Smile } from 'lucide-react';
 import { EmojiPicker } from './EmojiPicker';
 import { AudioRecorder } from './AudioRecorder';
-import type { ChatBotConfig, Message } from '../types/widget';
+import { ProfileFields } from './ProfileFields';
+import type {
+  ChatBotConfig,
+  CustomerProfile,
+  Message,
+  ProfileField,
+} from '../types/widget';
 import { MAX_UPLOAD_BYTES, UPLOAD_URL } from '../lib/config';
 import { useDismiss } from '../hooks/useDismiss';
+import { readableTextColor, validateField } from '../utils/helper';
 
 interface MessageInputProps {
   chatbotId: string;
   sessionId: string | null;
   config: ChatBotConfig;
-  onSendMessage: (message: Message) => void;
+  onSendMessage: (message: Message, profile?: CustomerProfile) => boolean;
+  onTyping: () => void;
   onError: (value: string) => void;
+  /** Contact details to collect with the first message (pre-chat form) */
+  missingFields: ProfileField[];
+  /** The chat was ended: show "start a new chat" instead of the composer */
+  ended: boolean;
+  isJoining: boolean;
+  onStartNewChat: () => void;
+  /** Text to put in the composer, e.g. a suggestion picked before the form was filled */
+  prefill?: { text: string; nonce: number } | null;
 }
 
 const ACCEPTED_FILES =
   'image/*,audio/*,.pdf,.doc,.docx,.txt,.xls,.xlsx,.csv,.tsv,.xlsm';
+const MAX_TEXTAREA_PX = 120;
 
 const messageTypeFor = (mime: string): Message['type'] =>
   mime.startsWith('audio/') ? 'audio' : mime.startsWith('image/') ? 'image' : 'file';
@@ -25,31 +42,110 @@ export function MessageInput({
   sessionId,
   config,
   onSendMessage,
+  onTyping,
   onError,
+  missingFields,
+  ended,
+  isJoining,
+  onStartNewChat,
+  prefill,
 }: MessageInputProps) {
   const [input, setInput] = useState('');
+  const [profile, setProfile] = useState<CustomerProfile>({});
+  const [profileErrors, setProfileErrors] = useState<
+    Partial<Record<ProfileField, string | null>>
+  >({});
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const textInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
   const emojiRef = useRef<HTMLDivElement>(null);
   const closeEmoji = useCallback(() => setShowEmojiPicker(false), []);
   useDismiss(emojiRef, showEmojiPicker, closeEmoji);
 
+  const needsDetails = missingFields.length > 0;
   const domain = typeof window !== 'undefined' ? window.location.hostname : '';
+  const buttonText = readableTextColor(config.color);
+
+  // Grow with the text, up to a few lines
+  useLayoutEffect(() => {
+    const el = textInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_PX)}px`;
+  }, [input]);
+
+  useEffect(() => {
+    if (!prefill?.text) return;
+    setInput(prefill.text);
+    // Point at the first empty contact field, else the message
+    const firstEmpty = missingFields.find((f) => !profile[f]?.trim());
+    const target = firstEmpty
+      ? formRef.current?.querySelector<HTMLInputElement>(`input[name="${firstEmpty}"]`)
+      : textInputRef.current;
+    target?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill?.nonce]);
+
+  const validateProfile = (): CustomerProfile | null => {
+    const errors: Partial<Record<ProfileField, string | null>> = {};
+    const data: CustomerProfile = {};
+    for (const field of missingFields) {
+      const error = validateField(field, profile[field]);
+      errors[field] = error;
+      if (!error) data[field] = profile[field]!.trim();
+    }
+    setProfileErrors(errors);
+    const firstInvalid = missingFields.find((f) => errors[f]);
+    if (firstInvalid) {
+      formRef.current
+        ?.querySelector<HTMLInputElement>(`input[name="${firstInvalid}"]`)
+        ?.focus();
+      return null;
+    }
+    return data;
+  };
+
+  const submit = () => {
+    const content = input.trim();
+    if (!content || isUploading) return;
+    let details: CustomerProfile | undefined;
+    if (needsDetails) {
+      const valid = validateProfile();
+      if (!valid) return;
+      details = valid;
+    }
+    const sent = onSendMessage(
+      {
+        from: 'user',
+        content,
+        type: 'text',
+        timestamp: Date.now(),
+        status: 'sent',
+      },
+      details
+    );
+    // A failed message stays in the chat with "Retry"; contact details are
+    // kept so the next send includes them.
+    setInput('');
+    if (sent) {
+      setProfile({});
+      setProfileErrors({});
+    }
+    textInputRef.current?.focus();
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const content = input.trim();
-    if (!content) return;
-    onSendMessage({
-      from: 'user',
-      content,
-      type: 'text',
-      timestamp: Date.now(),
-      status: 'sent',
-    });
-    setInput('');
+    submit();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
   };
 
   const onEmojiSelect = (emoji: string) => {
@@ -125,81 +221,144 @@ export function MessageInput({
     }
   };
 
+  const poweredBy = (
+    <a
+      href={`https://ticketdesk.ai/?utm_source=chat-widget&utm_medium=${encodeURIComponent(domain)}&utm_campaign=powered-by`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="block text-center text-[11px] text-gray-400 hover:text-gray-600 transition-colors"
+    >
+      Powered by <span className="font-semibold">Ticketdesk AI</span>
+    </a>
+  );
+
+  if (ended) {
+    return (
+      <div className="border-t border-gray-100 bg-white px-4 pt-4 pb-2 rounded-b-[inherit]">
+        <div className="flex flex-col items-center text-center gap-2 pb-3 animate-fade-in">
+          <span className="flex items-center gap-1.5 text-sm font-medium text-gray-800">
+            <CheckCircle2 className="w-4 h-4 text-green-600" />
+            This chat has ended
+          </span>
+          <p className="text-xs text-gray-500">
+            Need more help? Start a new chat and we'll pick it up from there.
+          </p>
+          <button
+            type="button"
+            onClick={onStartNewChat}
+            disabled={isJoining}
+            className="mt-1 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
+            style={{ backgroundColor: config.color, color: buttonText }}
+          >
+            {isJoining ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
+            Start a new chat
+          </button>
+        </div>
+        {poweredBy}
+      </div>
+    );
+  }
+
+  const canSend = !!input.trim() && !isUploading;
+
   return (
-    <div className="border-t bg-white rounded-b-lg">
-      <form onSubmit={handleSubmit} className="p-4 pb-2 relative">
-        <div className="flex items-center gap-2">
-          <input
-            ref={textInputRef}
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Send a message..."
-            aria-label="Message"
-            maxLength={5000}
-            className="flex-1 min-w-0 p-3 border rounded-full focus:outline-none focus:ring-2 focus:ring-opacity-50"
-            style={{ '--tw-ring-color': config.color } as React.CSSProperties}
-            onPaste={handlePaste}
-            disabled={isUploading}
-          />
+    <div className="border-t border-gray-100 bg-white px-3 pt-3 pb-2 rounded-b-[inherit]">
+      <form
+        onSubmit={handleSubmit}
+        // Contact fields are checked by validateField, with inline messages
+        noValidate
+        className="relative rounded-2xl border border-gray-200 bg-white transition-shadow focus-within:border-transparent focus-within:ring-2"
+        style={{ '--tw-ring-color': `${config.color}66` } as React.CSSProperties}
+      >
+        {needsDetails && (
+          <div ref={formRef} className="animate-fade-in">
+            <ProfileFields
+              fields={missingFields}
+              values={profile}
+              errors={profileErrors}
+              onChange={(field, value) => {
+                setProfile((prev) => ({ ...prev, [field]: value }));
+                if (profileErrors[field]) {
+                  setProfileErrors((prev) => ({ ...prev, [field]: null }));
+                }
+              }}
+              onSubmit={() => textInputRef.current?.focus()}
+            />
+          </div>
+        )}
+        <textarea
+          ref={textInputRef}
+          rows={1}
+          value={input}
+          onChange={(e) => {
+            setInput(e.target.value);
+            if (e.target.value.trim()) onTyping();
+          }}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          placeholder={needsDetails ? 'How can we help?' : 'Message...'}
+          aria-label="Message"
+          maxLength={4000}
+          disabled={isUploading}
+          className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm leading-5 text-gray-900 placeholder:text-gray-400 focus:outline-none disabled:cursor-not-allowed"
+        />
+        <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+          <div className="relative flex items-center" ref={emojiRef}>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+              className="p-2 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50"
+              aria-label="Attach a file"
+              title="Attach a file"
+            >
+              <Paperclip className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+              className="p-2 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+              aria-label="Insert emoji"
+              aria-expanded={showEmojiPicker}
+              title="Insert emoji"
+            >
+              <Smile className="h-4 w-4" />
+            </button>
+            <AudioRecorder onAudioRecorded={handleFileUpload} config={config} />
+
+            {showEmojiPicker && (
+              <EmojiPicker onEmojiSelect={onEmojiSelect} onClose={closeEmoji} />
+            )}
+            {isUploading && (
+              <span
+                className="ml-1 inline-flex items-center gap-1 text-xs text-gray-500"
+                aria-live="polite"
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading...
+              </span>
+            )}
+          </div>
+
           <button
             type="submit"
             aria-label="Send message"
-            style={{ backgroundColor: config.color }}
-            className="p-3 text-white rounded-full hover:opacity-90 transition-opacity disabled:opacity-50"
-            disabled={!input.trim() || isUploading}
+            title="Send (Enter)"
+            style={
+              canSend
+                ? { backgroundColor: config.color, color: buttonText }
+                : undefined
+            }
+            className={`flex items-center justify-center w-8 h-8 rounded-full transition-all ${
+              canSend ? 'shadow-sm hover:opacity-90' : 'bg-gray-100 text-gray-400'
+            }`}
+            disabled={!canSend}
           >
-            <Send className="h-5 w-5" />
+            <ArrowUp className="h-4 w-4" />
           </button>
-        </div>
-      </form>
-
-      <div className="px-4 pb-1 flex items-center justify-between gap-2 relative">
-        <div className="flex items-center gap-1" ref={emojiRef}>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isUploading}
-            className="p-2 text-gray-500 hover:text-gray-700 transition-colors disabled:opacity-50"
-            aria-label="Attach a file"
-            title="Attach a file"
-          >
-            <Paperclip className="h-5 w-5" />
-          </button>
-          <AudioRecorder onAudioRecorded={handleFileUpload} config={config} />
-          <button
-            type="button"
-            onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-            className="p-2 text-gray-500 hover:text-gray-700 transition-colors rounded-full"
-            aria-label="Insert emoji"
-            aria-expanded={showEmojiPicker}
-            title="Insert emoji"
-          >
-            <Smile className="h-4 w-4" />
-          </button>
-
-          {showEmojiPicker && (
-            <EmojiPicker onEmojiSelect={onEmojiSelect} onClose={closeEmoji} />
-          )}
-          {isUploading && (
-            <span className="text-sm text-gray-700" aria-live="polite">
-              Uploading...
-            </span>
-          )}
-        </div>
-
-        <div className="flex-1 flex justify-end">
-          <a
-            href={`https://ticketdesk.ai/?utm_source=chat-widget&utm_medium=${encodeURIComponent(domain)}&utm_campaign=powered-by`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-gray-500"
-          >
-            Powered by{' '}
-            <span className="font-semibold text-gray-700 hover:text-gray-800 transition-colors">
-              Ticketdesk AI
-            </span>
-          </a>
         </div>
 
         <input
@@ -209,7 +368,9 @@ export function MessageInput({
           className="hidden"
           accept={ACCEPTED_FILES}
         />
-      </div>
+      </form>
+
+      <div className="pt-2">{poweredBy}</div>
     </div>
   );
 }

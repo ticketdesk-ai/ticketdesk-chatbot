@@ -26,7 +26,7 @@ The widget renders inside a shadow root, so your site's CSS doesn't change it an
 The same file is on npm CDNs if you prefer to pin a version:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/ticketdesk-chatbot@0.2.0/dist/ticketdesk-chatbot.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/ticketdesk-chatbot@0.4.0/dist/ticketdesk-chatbot.min.js" defer></script>
 ```
 
 If the widget doesn't appear, open the browser console. The widget logs the reason with a `[Ticketdesk AI]` prefix, for example when the page's domain isn't allowed or the ID is malformed.
@@ -90,6 +90,23 @@ npm run lint
 Issues and pull requests are welcome.
 
 ## Changelog
+
+### 0.4.0
+
+Needs the Ticketdesk AI API from December 2026 or later for ratings and the quiet contact form.
+
+- Contact details the chatbot asks for (name, email, phone) are rows at the top of the reply box, sent with the first message. Email and phone are checked inline. The form that appeared after the first message is gone.
+- Replies show who wrote them: AI replies have an AI label, team replies the agent's name and photo or initials. Messages from the same sender are grouped, with day separators.
+- Copy, thumbs up and thumbs down on AI and team replies.
+- A bell in the header mutes the new reply sound. The choice is saved in the browser.
+- End chat asks for confirmation, then closes the conversation. The reply box is replaced by "This chat has ended" and a Start a new chat button.
+- While the widget is closed, a preview of the latest reply shows above the launcher.
+- AI replies render Markdown: lists, bold, code and links.
+- Text color follows the brand color, so light colors stay readable.
+- The reply box grows with the text. Enter sends, Shift+Enter adds a line.
+- The visitor's typing is shown to your team.
+- A New messages button appears when the visitor has scrolled up.
+- Full screen on phones.
 
 ### 0.3.0
 

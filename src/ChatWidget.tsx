@@ -23,6 +23,7 @@ const HOST_STYLES = `
     font-size: 14px;
     line-height: 1.5;
     color: #111;
+    -webkit-font-smoothing: antialiased;
     display: block;
   }
 
@@ -101,6 +102,7 @@ function ChatWidgetInner({
           onClick={() => toggleChatbox(!isOpen)}
           config={chat.config}
           unreadCount={chat.unreadCount}
+          preview={chat.unreadPreview}
         />
       )}
       <ChatWindow
@@ -115,11 +117,16 @@ function ChatWidgetInner({
         sessions={chat.sessions}
         sessionId={chat.sessionId}
         selectedSession={chat.selectedSession}
+        missingFields={chat.missingFields}
+        isJoining={chat.isJoining}
+        soundEnabled={chat.soundEnabled}
+        onToggleSound={chat.toggleSound}
         onStartNewChat={chat.startNewChat}
         onEndChat={chat.endCurrentChat}
         onLoadSession={chat.loadSession}
         onGetRecentChats={chat.getRecentChats}
-        onUpdateProfile={chat.updateProfile}
+        onRate={chat.rateMessage}
+        onTyping={chat.sendTyping}
         errorMessage={chat.errorMessage}
         setErrorMessage={chat.setErrorMessage}
         onClose={() => setIsOpen(false)}
